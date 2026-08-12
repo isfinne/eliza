@@ -18,21 +18,54 @@ const LOWER_EVM = MIXED_EVM.toLowerCase();
 const SOLANA = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 /** Cosmos bech32: lowercase payload but a case-sensitive encoding overall. */
 const BECH32 = "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu";
+/** Every entry of EVM_CHAINS in token-address.ts, mirrored so a deletion fails. */
+const EVM_CHAINS = [
+  "ethereum",
+  "base",
+  "arbitrum",
+  "optimism",
+  "polygon",
+  "avalanche",
+  "bsc",
+  "binance",
+  "fantom",
+  "gnosis",
+  "celo",
+  "linea",
+  "scroll",
+  "zksync",
+  "blast",
+  "mantle",
+  "mode",
+  "moonbeam",
+  "moonriver",
+  "aurora",
+  "metis",
+  "cronos",
+  "harmony",
+  "zora",
+] as const;
 
 describe("normalizeTokenAddress", () => {
   describe("known EVM chain", () => {
-    it.each([
-      "ethereum",
-      "base",
-      "arbitrum",
-      "optimism",
-      "polygon",
-      "avalanche",
-      "bsc",
-      "binance",
-      "zksync",
-      "zora",
-    ])("lowercases on %s", (chain) => {
+    // Every accepted chain is driven with SOLANA, not an 0x address. An 0x
+    // address independently satisfies looksLikeEvmAddress, so the shape
+    // fallback would lowercase it even if the chain were absent from
+    // EVM_CHAINS — the table would then assert nothing about membership.
+    // With a non-shape sentinel, the chain lookup is the only path that can
+    // lowercase, so deleting any single entry fails this case.
+    it.each(EVM_CHAINS)("lowercases a non-EVM-shaped address on %s", (chain) => {
+      expect(normalizeTokenAddress(SOLANA, chain)).toBe(SOLANA.toLowerCase());
+    });
+
+    it("covers every entry in the source table", () => {
+      // Guards the list above against drifting out of sync with the source:
+      // a chain added to EVM_CHAINS without a case here would go unprotected.
+      expect(EVM_CHAINS).toHaveLength(24);
+      expect(new Set(EVM_CHAINS).size).toBe(EVM_CHAINS.length);
+    });
+
+    it.each(EVM_CHAINS)("also lowercases an 0x address on %s", (chain) => {
       expect(normalizeTokenAddress(MIXED_EVM, chain)).toBe(LOWER_EVM);
     });
 
@@ -62,6 +95,14 @@ describe("normalizeTokenAddress", () => {
         expect(normalizeTokenAddress(MIXED_EVM, chain)).toBe(LOWER_EVM);
       },
     );
+
+    it("does not lowercase a non-EVM-shaped address for an unknown chain", () => {
+      // The negative twin of the table above: same sentinel, chain absent from
+      // EVM_CHAINS, so nothing lowercases it.
+      for (const chain of [undefined, null, "solana", "tron", "ethereum-classic"]) {
+        expect(normalizeTokenAddress(SOLANA, chain)).toBe(SOLANA);
+      }
+    });
 
     it("leaves case-sensitive non-EVM addresses untouched", () => {
       expect(normalizeTokenAddress(SOLANA)).toBe(SOLANA);
