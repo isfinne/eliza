@@ -182,6 +182,7 @@ import {
   firstRunOwnsLoginSurface,
   shouldShowRemoteAgentPairingGate,
   topLevelAuthGateOwnsSurface,
+  useAuthProbeBridgesOnboardingCompletion,
 } from "./state/top-level-auth-gate";
 import {
   isBootstrapGateRequired,
@@ -2081,6 +2082,12 @@ function AppContent() {
       (isAgentlessCloudOrigin &&
         firstRunOwnsLoginSurface(startupCoordinator.phase, firstRunComplete)),
   });
+  // #19325: when in-chat onboarding completes while this probe is still
+  // loading, the shell (which hosted the onboarding conductor) must stay
+  // mounted through the probe — swapping to StartupScreen here unmounts
+  // ShellControllerProvider mid FULL → HALF and chat remounts collapsed.
+  const authProbeBridgesOnboardingCompletion =
+    useAuthProbeBridgesOnboardingCompletion(firstRunComplete, authState.phase);
   // #15132: after a dedicated cloud agent's container upgrade the persisted
   // agent credential is stale (every agent-subdomain call 401s) while the cloud
   // session is still valid. Rather than dead-end at the agent's internal
@@ -2677,6 +2684,7 @@ function AppContent() {
         startupCoordinator.phase,
         firstRunComplete,
         authState.phase,
+        authProbeBridgesOnboardingCompletion,
       )
     ) {
       return (

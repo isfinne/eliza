@@ -1,4 +1,12 @@
 /**
+ * Top-level surface predicates deciding whether App's LoginView, in-chat
+ * onboarding, or the auth-probe hold owns the screen, plus the render-time
+ * latch that keeps a live onboarding shell mounted across the
+ * completion/probe edge (#19325).
+ */
+import { useState } from "react";
+
+/**
  * Whether onboarding owns the sign-in surface, so App's top-level `LoginView`
  * auth gate must yield.
  *
@@ -52,16 +60,60 @@ export function topLevelAuthGateOwnsSurface(
  * resolves starts agent/status/chat pollers that all 401. First-run still owns
  * its in-chat login surface, so this only applies to normal post-onboarding
  * sessions.
+ *
+ * `bridgesOnboardingCompletion` covers the one edge where holding is wrong
+ * (#19325): in-chat onboarding completes (`firstRunComplete` flips true) while
+ * this same probe is still `loading`. The shell is ALREADY mounted then — the
+ * conductor ran inside it — so swapping to `StartupScreen` unmounts
+ * `ShellControllerProvider` mid-transition and chat remounts at its collapsed
+ * default instead of settling FULL → HALF. Holding it gains nothing either:
+ * the poller-401 concern above is about mounting a NEW shell, not keeping a
+ * live one. The bridge is scoped to that probe only — once it resolves, any
+ * later `loading` probe holds the shell exactly as before.
  */
 export function authProbeShouldHoldShell(
   coordinatorPhase: string,
   firstRunComplete: boolean | null | undefined,
   authPhase: string,
+  bridgesOnboardingCompletion = false,
 ): boolean {
   return (
     authPhase === "loading" &&
+    !bridgesOnboardingCompletion &&
     !firstRunOwnsLoginSurface(coordinatorPhase, firstRunComplete)
   );
+}
+
+/**
+ * Tracks the #19325 edge for {@link authProbeShouldHoldShell}: true from the
+ * render where onboarding completes (`firstRunComplete` false → true) while the
+ * auth probe is still `loading`, until that probe leaves `loading`. Uses the
+ * adjust-state-during-render pattern because the surface decision consuming it
+ * is made in the same render pass — an effect-based latch would only update
+ * after `StartupScreen` had already replaced (and unmounted) the live shell.
+ */
+export function useAuthProbeBridgesOnboardingCompletion(
+  firstRunComplete: boolean | null | undefined,
+  authPhase: string,
+): boolean {
+  const [prevFirstRunComplete, setPrevFirstRunComplete] =
+    useState(firstRunComplete);
+  const [bridging, setBridging] = useState(false);
+
+  if (prevFirstRunComplete !== firstRunComplete) {
+    setPrevFirstRunComplete(firstRunComplete);
+    if (
+      prevFirstRunComplete === false &&
+      firstRunComplete === true &&
+      authPhase === "loading"
+    ) {
+      setBridging(true);
+    }
+  }
+  if (bridging && authPhase !== "loading") {
+    setBridging(false);
+  }
+  return bridging && authPhase === "loading";
 }
 
 /** Access metadata from GET /api/auth/me 401 bodies. */

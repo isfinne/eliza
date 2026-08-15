@@ -106,6 +106,29 @@ describe("authProbeShouldHoldShell — pre-auth poll suppression", () => {
     ).toBe(false);
     expect(authProbeShouldHoldShell("ready", false, "loading")).toBe(false);
   });
+
+  it("does not hold across the onboarding completion/probe edge (#19325)", () => {
+    // firstRunComplete just flipped true while the probe is still loading. The
+    // shell hosting the onboarding conductor is already mounted; the bridge
+    // must keep it mounted so chat settles FULL → HALF instead of remounting
+    // collapsed.
+    expect(authProbeShouldHoldShell("ready", true, "loading", true)).toBe(
+      false,
+    );
+    expect(authProbeShouldHoldShell("hydrating", true, "loading", true)).toBe(
+      false,
+    );
+  });
+
+  it("keeps holding ordinary probes when the bridge is inactive", () => {
+    // The default (no bridge) must be byte-identical to the pre-#19325
+    // behavior: returning sessions still keep poll-heavy shell hooks unmounted
+    // until /api/auth/me resolves.
+    expect(authProbeShouldHoldShell("ready", true, "loading", false)).toBe(
+      true,
+    );
+    expect(authProbeShouldHoldShell("ready", true, "loading")).toBe(true);
+  });
 });
 
 describe("shouldShowRemoteAgentPairingGate — LAN standalone agent auth", () => {
